@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Alfabet</title>
+  <link rel="icon" type="image/x-icon" href="https://cdn-icons-png.flaticon.com/512/8003/8003916.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=Tahoma:wght@300;400;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    html,body{height:100%;background:#f8fafc;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,Arial}
+    /* bikin util sederhana biar seragam (tanpa @apply biar aman di CDN) */
+    .btn{padding:.5rem .75rem;border-radius:.75rem;border:1px solid #e2e8f0;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.04);transition:.15s}
+    .btn:hover{box-shadow:0 2px 6px rgba(0,0,0,.08)}
+    .btn:active{transform:scale(.98)}
+    .btn-ghost{background:transparent}
+    .select-like{padding:.5rem .75rem;border-radius:.75rem;border:1px solid #e2e8f0;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+    canvas { touch-action: none; }
+    .letter-preview { font-family: 'Tahoma', cursive; }
+  </style>
+</head>
+<body class="min-h-full">
+  <div class="max-w-6xl mx-auto p-5 md:p-8">
+    <header class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-6">
+      <h1 class="text-2xl md:text-3xl font-extrabold tracking-tight text-slate-800">Belajar Nulis Alfabet ✍️</h1>
+      <div class="flex items-center gap-2">
+        <!-- tombol util lain tetep -->
+        <button id="speakBtn" class="btn" title="Dengar pengucapan huruf">🔊 Ucapkan</button>
+        <button id="randomBtn" class="btn" title="Huruf/Angka acak">🎲 Acak</button>
+      </div>
+    </header>
+
+    <main class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <!-- Panel kiri: Pilih huruf/angka + tabel opsi -->
+      <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 md:p-5">
+        <div class="flex flex-col gap-3">
+          <h2 class="font-semibold text-slate-700">Pilih Karakter</h2>
+
+          <!-- TABEL OPSI (kapital / tidak) -->
+          <div class="overflow-hidden rounded-xl border border-slate-200">
+            <table class="w-full text-sm">
+              <tbody>
+                <tr class="bg-slate-50">
+                  <td class="px-3 py-2 text-slate-600 w-40">Huruf kapital</td>
+                  <td class="px-3 py-2">
+                    <select id="caseSelect" class="select-like">
+                      <option value="true" selected>Ya (A–Z)</option>
+                      <option value="false">Tidak (a–z)</option>
+                    </select>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- GRID KARAKTER -->
+          <div id="letterGrid" class="grid grid-cols-8 sm:grid-cols-10 gap-2 mt-1"></div>
+        </div>
+      </section>
+
+      <!-- Panel kanan: Kanvas latihan -->
+      <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 md:p-5 flex flex-col">
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <div class="text-xs uppercase tracking-wider text-slate-400">Sedang latihan</div>
+            <div class="text-2xl font-bold text-slate-800"><span id="currentLetter">A</span></div>
+          </div>
+          <div class="flex items-center gap-2">
+            <button id="undoBtn" class="btn btn-ghost" title="Undo">↶ Undo</button>
+            <button id="clearBtn" class="btn" title="Bersihkan">🧽 Bersihkan</button>
+            <button id="saveBtn" class="btn" title="Simpan gambar latihan">💾 Simpan</button>
+          </div>
+        </div>
+        <div class="relative aspect-[4/3] bg-slate-50 rounded-xl border border-slate-200 overflow-hidden">
+          <canvas id="pad" class="w-full h-full"></canvas>
+          <div class="absolute inset-0 pointer-events-none">
+            <svg id="guides" class="w-full h-full" xmlns="http://www.w3.org/2000/svg"></svg>
+          </div>
+        </div>
+        <p class="mt-3 text-sm text-slate-500">Tip: Gunakan mouse atau jari (layar sentuh) untuk menulis di atas outline abu-abu.</p>
+      </section>
+    </main>
+
+    <footer class="mt-8 text-center text-xs text-slate-400">Latihan sederhana untuk anak & pemula.</footer>
+  </div>
+
+  <script>
+    const state = {
+      isUpper: true,
+      letter: 'A',
+      paths: [],
+      currentPath: null,
+    };
+
+    const grid = document.getElementById('letterGrid');
+    const currentLetterEl = document.getElementById('currentLetter');
+    const speakBtn = document.getElementById('speakBtn');
+    const randomBtn = document.getElementById('randomBtn');
+    const undoBtn = document.getElementById('undoBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const saveBtn = document.getElementById('saveBtn');
+    const caseSelect = document.getElementById('caseSelect');
+
+    const canvas = document.getElementById('pad');
+    const ctx = canvas.getContext('2d');
+    const guides = document.getElementById('guides');
+
+    const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+    const DIGITS  = '0123456789'.split('');
+    const CHARS   = [...LETTERS, ...DIGITS]; // A-Z + 0-9
+
+    function isLetter(ch){ return /[A-Za-z]/.test(ch); }
+    function letterDisplay(ch){
+      if (!isLetter(ch)) return ch; // angka ga dipengaruhi kapital
+      return state.isUpper ? ch.toUpperCase() : ch.toLowerCase();
+    }
+
+    function resizeCanvas(){
+      const rect = canvas.parentElement.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.floor(rect.width * dpr);
+      canvas.height = Math.floor(rect.height * dpr);
+      canvas.style.width = rect.width + 'px';
+      canvas.style.height = rect.height + 'px';
+      ctx.setTransform(dpr,0,0,dpr,0,0);
+      drawAll();
+      drawGuides();
+    }
+
+    function drawGuides(){
+      const w = canvas.clientWidth; const h = canvas.clientHeight;
+      guides.setAttribute('viewBox', `0 0 ${w} ${h}`);
+      guides.innerHTML = '';
+      const guideY = [h*0.25, h*0.5, h*0.75];
+      guideY.forEach(y=>{
+        const line = document.createElementNS('http://www.w3.org/2000/svg','line');
+        line.setAttribute('x1', 16); line.setAttribute('x2', w-16);
+        line.setAttribute('y1', y); line.setAttribute('y2', y);
+        line.setAttribute('stroke', '#e5e7eb');
+        line.setAttribute('stroke-dasharray', '6 6');
+        guides.appendChild(line);
+      });
+    }
+
+    function drawLetterHint(){
+      const w = canvas.clientWidth; const h = canvas.clientHeight;
+      ctx.save();
+      ctx.strokeStyle = '#e5e7eb';
+      ctx.lineWidth = 2;
+      const fontSize = Math.min(w, h) * 0.65;
+      ctx.font = `${fontSize}px Tahoma, system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.strokeText(state.letter, w/2, h/2 + (isLetter(state.letter) ? (state.isUpper ? 10 : 18) : 12));
+      ctx.restore();
+    }
+
+    function drawAll(){
+      const w = canvas.clientWidth; const h = canvas.clientHeight;
+      ctx.clearRect(0,0,w,h);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0,0,w,h);
+      // micro grid halus (dot tipis)
+      ctx.save();
+      ctx.fillStyle = '#f1f5f9';
+      for(let y=8; y<h; y+=16){ for(let x=8; x<w; x+=16){ ctx.fillRect(x, y, 1, 1);} }
+      ctx.restore();
+      drawLetterHint();
+      // coretan user
+      ctx.strokeStyle = '#111827';
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      for(const p of state.paths){
+        ctx.lineWidth = p.width;
+        ctx.beginPath();
+        for(let i=0;i<p.points.length;i++){
+          const {x,y} = p.points[i];
+          if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+        }
+        ctx.stroke();
+      }
+    }
+
+    function addPathPoint(x,y){ if(state.currentPath) state.currentPath.points.push({x,y}); }
+
+    function pointerPos(e){
+      const rect = canvas.getBoundingClientRect();
+      const xp = (e.touches? e.touches[0].clientX : e.clientX) - rect.left;
+      const yp = (e.touches? e.touches[0].clientY : e.clientY) - rect.top;
+      return {x:xp, y:yp};
+    }
+
+    function startStroke(pt){
+      state.currentPath = { points:[pt], width: 6 };
+      state.paths.push(state.currentPath);
+      drawAll();
+    }
+    function moveStroke(pt){ addPathPoint(pt.x, pt.y); drawAll(); }
+    function endStroke(){ state.currentPath = null; drawAll(); }
+
+    canvas.addEventListener('pointerdown', (e)=>{
+      canvas.setPointerCapture(e.pointerId);
+      startStroke(pointerPos(e));
+    });
+    canvas.addEventListener('pointermove', (e)=>{ if(state.currentPath) moveStroke(pointerPos(e)); });
+    canvas.addEventListener('pointerup', ()=> endStroke());
+    canvas.addEventListener('pointercancel', ()=> endStroke());
+
+    function buildGrid(){
+      grid.innerHTML = '';
+      
+      // Bagian huruf
+      LETTERS.forEach((ch)=>{
+        const btn = document.createElement('button');
+        btn.className = 'btn text-lg font-semibold letter-preview';
+        btn.textContent = letterDisplay(ch);
+        btn.setAttribute('data-char', ch);
+        btn.addEventListener('click', ()=> selectChar(ch));
+        grid.appendChild(btn);
+      });
+
+      // Bikin line break antar huruf & angka
+      const br = document.createElement('div');
+      br.className = "col-span-full h-4"; // kasih jarak tinggi 1rem
+      grid.appendChild(br);
+
+      // Bagian angka
+      DIGITS.forEach((ch)=>{
+        const btn = document.createElement('button');
+        btn.className = 'btn text-lg font-semibold letter-preview';
+        btn.textContent = ch;
+        btn.setAttribute('data-char', ch);
+        btn.addEventListener('click', ()=> selectChar(ch));
+        grid.appendChild(btn);
+      });
+
+      highlightActive();
+    }
+
+
+    function refreshGridCase(){
+      grid.querySelectorAll('button').forEach(b=>{
+        const base = b.getAttribute('data-char');
+        b.textContent = letterDisplay(base);
+      });
+      highlightActive();
+    }
+
+    function highlightActive(){
+      const cur = state.letter;
+      grid.querySelectorAll('button').forEach(b=>{
+        b.style.outline = '';
+        const base = b.getAttribute('data-char');
+        const disp = letterDisplay(base);
+        if(disp === cur){
+          b.style.outline = '2px solid #6366f1';
+        }
+      });
+    }
+
+    function selectChar(ch){
+      const disp = letterDisplay(ch);
+      state.letter = disp;
+      currentLetterEl.textContent = state.letter;
+      state.paths = [];
+      refreshGridCase();
+      drawAll();
+    }
+
+    // === controls ===
+    caseSelect.addEventListener('change', (e)=>{
+      state.isUpper = e.target.value === 'true';
+      // kalau currently angka, biarin. kalau huruf, sesuaikan case
+      if (isLetter(state.letter)) {
+        state.letter = state.isUpper ? state.letter.toUpperCase() : state.letter.toLowerCase();
+        currentLetterEl.textContent = state.letter;
+      }
+      refreshGridCase();
+      drawAll();
+    });
+
+    randomBtn.addEventListener('click', ()=>{
+      const rnd = CHARS[Math.floor(Math.random()*CHARS.length)];
+      selectChar(rnd);
+    });
+
+    speakBtn.addEventListener('click', ()=>{
+      try{
+        const utter = new SpeechSynthesisUtterance(state.letter);
+        utter.lang = 'id-ID';
+        utter.rate = 0.9;
+        speechSynthesis.cancel();
+        speechSynthesis.speak(utter);
+      }catch(err){ alert('Fitur suara tidak tersedia di browser ini.'); }
+    });
+
+    undoBtn.addEventListener('click', ()=>{ state.paths.pop(); drawAll(); });
+    clearBtn.addEventListener('click', ()=>{ state.paths = []; drawAll(); });
+    saveBtn.addEventListener('click', ()=>{
+      const link = document.createElement('a');
+      link.download = `latihan-${state.letter}.png`;
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+    });
+
+    function init(){
+      buildGrid();
+      selectChar('A');
+      resizeCanvas();
+      window.addEventListener('resize', resizeCanvas);
+    }
+    init();
+  </script>
+</body>
+</html>
